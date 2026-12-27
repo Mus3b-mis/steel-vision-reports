@@ -7,3 +7,5 @@
 # Inspection PDF
 - [x] Add Arabic PDF download with findings, private photos and two blank signature spaces.
 - [x] Verify actual signed-in download, 20-photo pagination and photo failure handling.
+- [ ] Save and download PDF directly from AI inspection, with inspector notes and retry without duplicate saving.
+- [ ] Verify direct download in the signed-in inspection flow and automated tests.

@@ -2,7 +2,7 @@ import { CHANGE_LABELS, isSignificantChange } from "@/lib/damage-delta";
 import { activeCheckoutForAsset, canCheckInVehicle, INSPECTION_KINDS, KIND_LABELS, FUEL_LEVELS, FUEL_LABELS, type InspectionKind } from "@/lib/handover";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Loader2, Sparkles, Camera, X, CheckCircle2, Plus, RotateCcw } from "lucide-react";
+import { Download, Loader2, Sparkles, Camera, X, CheckCircle2, Plus, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -10,7 +10,8 @@ import { AppShell } from "@/components/AppShell";
 import { SeverityBadge, ResultBadge, AssetStatusBadge } from "@/components/StatusBadge";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { meQuery, orgDataQuery } from "@/lib/org-data";
+import { meQuery, orgDataQuery, type OrgInspection } from "@/lib/org-data";
+import { inspectionFindings } from "@/lib/inspection-findings";
 import { analyzeAssetImage, AREA_LABELS, type AiInspectionReport } from "@/lib/inspect.functions";
 import {
   MAX_INSPECTION_PHOTOS,
@@ -58,6 +59,8 @@ function AiInspectionPage() {
   const [report, setReport] = useState<AiInspectionReport | null>(null);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [savedInspection, setSavedInspection] = useState<OrgInspection | null>(null);
   const { data: org } = useQuery(orgDataQuery);
   const { data: me } = useQuery(meQuery);
   const queryClient = useQueryClient();
@@ -126,10 +129,24 @@ function AiInspectionPage() {
     setFuel(null);
     setReport(null);
     setSaved(false);
+    setSavedInspection(null);
     if (userId) await clearDraft(userId);
   }
 
-  async function approve() {
+  async function exportPdf(inspection: OrgInspection) {
+    setExporting(true);
+    try {
+      const { downloadInspectionPdf } = await import("@/lib/inspection-pdf");
+      await downloadInspectionPdf(inspection, assets.find((a) => a.id === inspection.assetId), me?.orgName ?? "");
+      toast.success("تم تنزيل التقرير للتوقيع");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تم حفظ الفحص، لكن تعذّر تنزيل PDF. أعد المحاولة من هنا.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function approve(withPdf = false) {
     if (!report || !me) return;
     if (kind === "checkin" && !checkinAllowed) {
       toast.error("الاستلام متاح فقط لمركبة لها تسليم معتمد ولم تُستلم بعد");
@@ -143,7 +160,7 @@ function AiInspectionPage() {
     try {
       const match = matched;
       const today = new Date().toISOString().slice(0, 10);
-      const findingsText = [report.summary, ...report.findings.map((f) => `${f.title}: ${f.detail}`)].join("\n");
+      const findingsText = inspectionFindings(report, notes);
       const inspectionId = crypto.randomUUID();
       const paths: string[] = [];
       for (let i = 0; i < photos.length; i++) {
@@ -154,7 +171,7 @@ function AiInspectionPage() {
         if (upErr) throw upErr;
         paths.push(path);
       }
-      const { error } = await supabase.from("inspections").insert({
+      const { data: inserted, error } = await supabase.from("inspections").insert({
         id: inspectionId,
         organization_id: me.orgId,
         asset_id: match?.uuid ?? null,
@@ -173,8 +190,20 @@ function AiInspectionPage() {
         fuel_level: kind === "periodic" ? null : fuel,
         photos: paths,
         created_by: me.userId,
-      });
+      }).select("code, inspected_on, approval_status, created_at").single();
       if (error) throw error;
+      const completed: OrgInspection = {
+        uuid: inspectionId, id: inserted.code, assetId: match?.id ?? "—",
+        assetName: match?.name ?? (assetName.trim() || report.assetGuess),
+        inspector: me.fullName, date: inserted.inspected_on, result: report.suggestedResult,
+        findings: findingsText, source: "ai", photos: paths,
+        approvalStatus: inserted.approval_status === "pending" ? "pending" : "approved",
+        kind, driver: kind === "periodic" ? "" : driver.trim(),
+        fuel: kind === "periodic" ? null : fuel, odometer: odo,
+        createdAt: inserted.created_at, healthScore: Math.round(report.healthScore), report,
+      };
+      setSavedInspection(completed);
+      setSaved(true);
       if (match && companyPermissions(me.role).approveInspections) {
         const next = new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10);
         const { error: e2 } = await supabase
@@ -193,6 +222,7 @@ function AiInspectionPage() {
       setSaved(true);
       await clearDraft(me.userId);
       toast.success(!companyPermissions(me.role).approveInspections ? "تم إرسال الفحص للمسؤول لاعتماده" : match ? "تم اعتماد التقرير وتحديث حالة المعدة" : "تم اعتماد التقرير وإضافته لسجل الفحوصات");
+      if (withPdf) await exportPdf(completed);
     } catch (err) {
       console.error(err);
       const message = typeof err === "object" && err && "message" in err ? String(err.message) : "";
@@ -446,6 +476,7 @@ function AiInspectionPage() {
               ملاحظات المفتش (اختياري)
               <textarea
                 value={notes}
+                readOnly={saved}
                 onChange={(e) => setNotes(e.target.value)}
                 rows={3}
                 placeholder="مثال: صوت غير طبيعي عند التشغيل"
@@ -581,10 +612,29 @@ function AiInspectionPage() {
                 </div>
               ) : null}
 
+              <label className="block text-xs text-muted-foreground">
+                ملاحظات المفتش النهائية للتقرير (اختياري)
+                <textarea
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  readOnly={saved || saving || exporting}
+                  rows={3}
+                  placeholder="أضف ملاحظاتك قبل حفظ وتنزيل التقرير"
+                  className="mt-1.5 w-full rounded-lg border border-input bg-secondary/40 px-3 py-2 text-sm text-foreground"
+                />
+              </label>
               <div className="flex flex-wrap gap-2 border-t border-border pt-4">
                 <button
-                  onClick={approve}
-                  disabled={saving || saved || (kind === "checkin" && !checkinAllowed)}
+                  onClick={() => savedInspection ? exportPdf(savedInspection) : approve(true)}
+                  disabled={saving || exporting || loading || (!savedInspection && kind === "checkin" && !checkinAllowed)}
+                  className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-40"
+                >
+                  {saving || exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+                  {exporting ? "جارٍ تجهيز PDF…" : saving ? "جارٍ حفظ الفحص…" : savedInspection ? "تنزيل PDF للتوقيع" : "حفظ وتنزيل PDF للتوقيع"}
+                </button>
+                <button
+                  onClick={() => approve()}
+                  disabled={saving || exporting || saved || (kind === "checkin" && !checkinAllowed)}
                   className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-90"
                 >
                   <CheckCircle2 className="size-4" />
@@ -592,7 +642,7 @@ function AiInspectionPage() {
                 </button>
                 <button
                   onClick={runAnalysis}
-                  disabled={loading || saving}
+                  disabled={loading || saving || exporting || saved}
                   className="rounded-lg border border-input bg-secondary/40 px-4 py-2.5 text-sm font-medium hover:bg-secondary"
                 >
                   إعادة التحليل
@@ -603,6 +653,9 @@ function AiInspectionPage() {
                   </span>
                 ) : null}
               </div>
+              <p className="text-xs text-muted-foreground">
+                يُحفظ الفحص ثم يُنزّل التقرير بالصور وملاحظات المفتش وخانتي التوقيع، دون مغادرة هذه الصفحة. التوقيع بعد الطباعة أو عبر تطبيق توقيع PDF؛ ليس داخل الموقع.
+              </p>
             </div>
           )}
         </section>
