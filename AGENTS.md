@@ -23,3 +23,4 @@
 - Company membership stays in organization_members; join codes live in a separate manager-readable table and all joins/role changes use authenticated SQL RPCs — codes never grant elevated roles or switch an existing company.
 - Directors assign supervisors and rotate codes; supervisors manage fleet and approve pending member inspections; RLS and approval triggers enforce the same hierarchy as companyPermissions — UI hiding is not authorization.
 - Users without company membership complete CompanyOnboarding inside the gate; ensure_account only auto-joins valid signup codes/invites or explicitly named companies — Google users must choose their company before data access.
+- Inspection PDFs are generated on demand in the browser with Arabic-shaped canvas pages and authenticated private photo downloads; fail the export if any photo fails — no public uploads or partial reports.

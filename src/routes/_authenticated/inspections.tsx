@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Images, Sparkles, UserRound } from "lucide-react";
+import { Download, Images, Loader2, Sparkles, UserRound } from "lucide-react";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -44,10 +44,21 @@ const filters = [
 ] as const;
 
 function InspectionsPage() {
-  const { inspections } = useSuspenseQuery(orgDataQuery).data;
+  const { inspections, assets } = useSuspenseQuery(orgDataQuery).data;
   const { data: me } = useQuery(meQuery);
   const qc = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
+  const [exporting, setExporting] = useState<string | null>(null);
+  async function exportPdf(inspection: (typeof inspections)[number]) {
+    setExporting(inspection.uuid);
+    try {
+      const { downloadInspectionPdf } = await import("@/lib/inspection-pdf");
+      await downloadInspectionPdf(inspection, assets.find((a) => a.id === inspection.assetId), me?.orgName ?? "");
+      toast.success("تم تجهيز تقرير PDF للتنزيل");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذّر تنزيل التقرير. حاول مجددًا.");
+    } finally { setExporting(null); }
+  }
   async function approve(id: string) {
     setBusy(id);
     const { error } = await supabase.rpc("approve_company_inspection", { _inspection: id });
@@ -97,6 +108,10 @@ function InspectionsPage() {
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2"><ResultBadge result={i.result} />
+                <Button size="sm" variant="outline" disabled={exporting !== null} onClick={() => exportPdf(i)}>
+                  {exporting === i.uuid ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+                  {exporting === i.uuid ? "جارٍ تجهيز التقرير…" : "تنزيل PDF"}
+                </Button>
                 {i.approvalStatus === "pending" ? <><span className="text-xs text-warning">بانتظار الاعتماد</span>{companyPermissions(me?.role).approveInspections ? <Button size="sm" disabled={busy !== null} onClick={() => approve(i.uuid)}>اعتماد الفحص</Button> : null}</> : null}
               </div>
             </div>
