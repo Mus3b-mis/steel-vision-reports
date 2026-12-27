@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.18"
+    PostgrestVersion: "17.1"
   }
   public: {
     Tables: {
@@ -37,6 +37,7 @@ export type Database = {
           vin: string
           year: number | null
         }
+        ComputedFields: never
         Insert: {
           asset_type?: string
           category?: string
@@ -97,6 +98,7 @@ export type Database = {
           reason: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           blocked_at?: string
           reason?: string
@@ -114,6 +116,7 @@ export type Database = {
           code: string
           organization_id: string
         }
+        ComputedFields: never
         Insert: {
           code?: string
           organization_id: string
@@ -159,6 +162,7 @@ export type Database = {
           result: string
           source: string
         }
+        ComputedFields: never
         Insert: {
           approval_status?: string
           approved_at?: string | null
@@ -238,6 +242,7 @@ export type Database = {
           organization_id: string
           role: Database["public"]["Enums"]["org_role"]
         }
+        ComputedFields: never
         Insert: {
           accepted_at?: string | null
           created_at?: string
@@ -274,6 +279,7 @@ export type Database = {
           role: Database["public"]["Enums"]["org_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -309,6 +315,7 @@ export type Database = {
           subscription_ends_at: string | null
           subscription_status: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -339,6 +346,7 @@ export type Database = {
           id: string
           job_title: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email?: string
@@ -361,6 +369,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -379,7 +388,7 @@ export type Database = {
     }
     Functions: {
       admin_list_orgs: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           assets: number
           created_at: string
@@ -396,7 +405,7 @@ export type Database = {
         }[]
       }
       admin_list_users: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           blocked: boolean
           created_at: string
@@ -431,8 +440,11 @@ export type Database = {
         Returns: undefined
       }
       create_company_account: { Args: { _name: string }; Returns: string }
-      ensure_account: { Args: never; Returns: string }
-      ensure_platform_admin: { Args: never; Returns: undefined }
+      ensure_account: { Args: Record<PropertyKey, never>; Returns: string }
+      ensure_platform_admin: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -440,16 +452,16 @@ export type Database = {
         }
         Returns: boolean
       }
-      is_org_admin: { Args: never; Returns: boolean }
-      is_org_owner: { Args: never; Returns: boolean }
+      is_org_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_org_owner: { Args: Record<PropertyKey, never>; Returns: boolean }
       join_company: { Args: { _code: string }; Returns: string }
-      my_access_state: { Args: never; Returns: string }
-      rotate_company_code: { Args: never; Returns: string }
+      my_access_state: { Args: Record<PropertyKey, never>; Returns: string }
+      rotate_company_code: { Args: Record<PropertyKey, never>; Returns: string }
       set_company_member_role: {
         Args: { _role: Database["public"]["Enums"]["org_role"]; _user: string }
         Returns: undefined
       }
-      user_org_id: { Args: never; Returns: string }
+      user_org_id: { Args: Record<PropertyKey, never>; Returns: string }
     }
     Enums: {
       app_role: "super_admin"
