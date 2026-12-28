@@ -35,12 +35,20 @@ export function activeCheckoutForAsset<T extends HandoverRecord>(
   return latest?.kind === "checkout" ? latest : null;
 }
 
-/** Checkin is only valid for a selected vehicle with an open approved checkout. */
-export function canCheckInVehicle(
-  asset: { assetType: "vehicle" | "equipment" } | null | undefined,
+/** Checkin requires a selected asset of any type with an open approved checkout. */
+export function canCheckInAsset(
+  asset: { assetType: string } | null | undefined,
   activeCheckout: HandoverRecord | null,
 ): boolean {
-  return asset?.assetType === "vehicle" && activeCheckout !== null;
+  return asset != null && activeCheckout !== null;
+}
+
+/** Checkout is available for any registered asset without an open approved checkout. */
+export function canCheckOutAsset(
+  asset: { assetType: string } | null | undefined,
+  activeCheckout: HandoverRecord | null,
+): boolean {
+  return asset != null && activeCheckout === null;
 }
 
 /** Distance driven between a checkout and the following checkin (null if unknown or negative). */

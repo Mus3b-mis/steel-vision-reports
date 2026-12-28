@@ -1,5 +1,5 @@
 import { CHANGE_LABELS, isSignificantChange } from "@/lib/damage-delta";
-import { activeCheckoutForAsset, canCheckInVehicle, INSPECTION_KINDS, KIND_LABELS, FUEL_LEVELS, FUEL_LABELS, type InspectionKind } from "@/lib/handover";
+import { activeCheckoutForAsset, canCheckInAsset, canCheckOutAsset, INSPECTION_KINDS, KIND_LABELS, FUEL_LEVELS, FUEL_LABELS, type InspectionKind } from "@/lib/handover";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Download, Loader2, Sparkles, Camera, X, CheckCircle2, Plus, RotateCcw } from "lucide-react";
@@ -68,11 +68,11 @@ function AiInspectionPage() {
   const inspections = org?.inspections ?? [];
   const matched = assets.find((a) => a.name === assetName.trim() || (a.plate && a.plate === assetName.trim()));
   const activeCheckout = matched ? activeCheckoutForAsset(inspections, matched.id, matched.name) : null;
-  const checkinAllowed = canCheckInVehicle(matched, activeCheckout);
+  const checkinAllowed = canCheckInAsset(matched, activeCheckout);
   const selectableAssets = kind === "checkin"
-    ? assets.filter((a) => canCheckInVehicle(a, activeCheckoutForAsset(inspections, a.id, a.name)))
+    ? assets.filter((a) => canCheckInAsset(a, activeCheckoutForAsset(inspections, a.id, a.name)))
     : kind === "checkout"
-      ? assets.filter((a) => a.assetType === "vehicle" && !activeCheckoutForAsset(inspections, a.id, a.name))
+      ? assets.filter((a) => canCheckOutAsset(a, activeCheckoutForAsset(inspections, a.id, a.name)))
       : assets;
   const isVehicle = matched ? matched.assetType === "vehicle" : true;
   const odo = odometer ? Math.max(0, Math.round(Number(odometer))) : null;
@@ -149,7 +149,7 @@ function AiInspectionPage() {
   async function approve(withPdf = false) {
     if (!report || !me) return;
     if (kind === "checkin" && !checkinAllowed) {
-      toast.error("الاستلام متاح فقط لمركبة لها تسليم معتمد ولم تُستلم بعد");
+      toast.error("الاستلام متاح فقط لأصل له تسليم معتمد ولم يُستلم بعد");
       return;
     }
     if (kind !== "periodic" && !driver.trim()) {
@@ -227,9 +227,9 @@ function AiInspectionPage() {
       console.error(err);
       const message = typeof err === "object" && err && "message" in err ? String(err.message) : "";
       if (message.includes("checkin_requires_active_checkout")) {
-        toast.error("لا يمكن الاستلام: يجب أن يكون للمركبة تسليم معتمد ولم تُستلم بعد");
-      } else if (message.includes("checkin_requires_vehicle") || message.includes("checkin_requires_selected_vehicle")) {
-        toast.error("الاستلام متاح للمركبات المرتبطة من السجل فقط");
+        toast.error("لا يمكن الاستلام: يجب أن يكون للأصل تسليم معتمد ولم يُستلم بعد");
+      } else if (message.includes("checkin_requires_selected_asset") || message.includes("checkin_requires_vehicle") || message.includes("checkin_requires_selected_vehicle")) {
+        toast.error("الاستلام متاح للأصول المسجلة فقط");
       } else {
         toast.error("تعذّر حفظ التقرير، حاول مرة أخرى");
       }
@@ -278,7 +278,7 @@ function AiInspectionPage() {
       return;
     }
     if (kind === "checkin" && !checkinAllowed) {
-      toast.error("اختر مركبة لها تسليم معتمد ولم تُستلم بعد");
+      toast.error("اختر أصلاً له تسليم معتمد ولم يُستلم بعد");
       return;
     }
     setLoading(true);
@@ -413,7 +413,7 @@ function AiInspectionPage() {
                 onChange={(e) => setAssetName(e.target.value)}
                 className="mt-1.5 h-10 w-full rounded-lg border border-input bg-secondary/40 px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
               >
-                <option value="">{selectableAssets.length ? "اختر من السجل" : kind === "checkin" ? "لا توجد مركبات مسلّمة حاليًا" : "لا توجد مركبات متاحة"}</option>
+                <option value="">{selectableAssets.length ? "اختر من السجل" : kind === "checkin" ? "لا توجد أصول مسلّمة حاليًا" : "لا توجد أصول متاحة"}</option>
                 {selectableAssets.map((a) => (
                   <option key={a.id} value={a.name}>{a.name}{a.plate ? ` — ${a.plate}` : ""}</option>
                 ))}
@@ -425,7 +425,7 @@ function AiInspectionPage() {
                 {INSPECTION_KINDS.map((k) => (
                   <button key={k} type="button" onClick={() => setKind(k)}
                     disabled={k === "checkin" && !!matched && !checkinAllowed}
-                    title={k === "checkin" ? "للمركبات المسلّمة التي لم تُستلم بعد" : undefined}
+                    title={k === "checkin" ? "للأصول المسلّمة التي لم تُستلم بعد" : undefined}
                     className={`h-10 rounded-lg border text-sm disabled:cursor-not-allowed disabled:opacity-40 ${kind === k ? "border-primary bg-primary/15 text-foreground" : "border-input bg-secondary/40"}`}>
                     {KIND_LABELS[k]}
                   </button>
@@ -435,7 +435,7 @@ function AiInspectionPage() {
                 <p className={`mt-2 text-xs ${checkinAllowed ? "text-success" : "text-warning"}`}>
                   {checkinAllowed && activeCheckout
                     ? `التسليم المعتمد: ${activeCheckout.date}${activeCheckout.driver ? ` · السائق ${activeCheckout.driver}` : ""}`
-                    : "اختر مركبة لها تسليم معتمد ولم تُستلم بعد. لا يمكن استلام مركبة غير مسلّمة."}
+                    : "اختر أصلاً له تسليم معتمد ولم يُستلم بعد. لا يمكن استلام أصل غير مسلّم."}
                 </p>
               ) : null}
             </div>

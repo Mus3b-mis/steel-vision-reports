@@ -9,3 +9,7 @@
 - [x] Verify actual signed-in download, 20-photo pagination and photo failure handling.
 - [x] Save and download PDF directly from AI inspection, with inspector notes and retry without duplicate saving.
 - [x] Verify direct download in the signed-in inspection flow with mocked writes, review PDF pages, and pass automated tests.
+
+# All-asset handover
+- [x] Allow checkout and checkin for every registered asset type in the inspection screen and database validation.
+- [x] Verify eligibility tests, equipment handover database checks, and signed-in screen options.

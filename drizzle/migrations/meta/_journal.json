@@ -50,6 +50,13 @@
       "when": 1794446909401,
       "tag": "0006_require_prior_checkout_for_vehicle_checkin",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798460017985,
+      "tag": "0007_allow_checkin_for_all_asset_types",
+      "breakpoints": true
     }
   ]
 }
