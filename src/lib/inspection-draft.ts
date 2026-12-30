@@ -12,6 +12,7 @@ export type InspectionDraft = {
   kind?: string;
   driver?: string;
   fuel?: number | null;
+  signatures?: import("./inspection-signatures").InspectionSignatures;
   updatedAt: number;
 };
 

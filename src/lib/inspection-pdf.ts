@@ -1,6 +1,7 @@
 import type { OrgAsset, OrgInspection } from "./org-data";
 import { resultLabels } from "./demo-data";
 import { KIND_LABELS, FUEL_LABELS } from "./handover";
+import { drawSignature } from "./inspection-signatures";
 
 // Render one A4 page at a time: native canvas shaping preserves Arabic RTL,
 // while bounded pages keep a 20-photo report within mobile memory limits.
@@ -118,6 +119,12 @@ export async function createInspectionPdf(
   ctx.strokeStyle = "#a6b5bf"; ctx.lineWidth = 1;
   ctx.strokeRect(margin, y + 18, half, 90);
   ctx.strokeRect(margin + half + 30, y + 18, half, 90);
+  ctx.strokeStyle = "#243443";
+  const signatures = inspection.report?.signatures;
+  if (signatures) {
+    drawSignature(ctx, signatures.client, margin + half + 42, y + 26, half - 24, 74);
+    drawSignature(ctx, signatures.employee, margin + 12, y + 26, half - 24, 74);
+  }
   y += 140;
   text("الاسم: __________________     التاريخ: __________________", 13);
   flush();

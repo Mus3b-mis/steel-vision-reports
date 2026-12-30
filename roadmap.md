@@ -13,3 +13,7 @@
 # All-asset handover
 - [x] Allow checkout and checkin for every registered asset type in the inspection screen and database validation.
 - [x] Verify eligibility tests, equipment handover database checks, and signed-in screen options.
+
+# Electronic inspection signatures
+- [x] Add touch/mouse signature fields and persist them with the inspection report and draft.
+- [x] Embed signatures in both PDF download paths and verify drawing, clearing, persistence and export.

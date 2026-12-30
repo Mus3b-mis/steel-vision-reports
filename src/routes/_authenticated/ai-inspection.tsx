@@ -7,6 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { SignaturePad } from "@/components/SignaturePad";
+import { emptySignatures, type InspectionSignatures } from "@/lib/inspection-signatures";
 import { SeverityBadge, ResultBadge, AssetStatusBadge } from "@/components/StatusBadge";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -61,6 +63,7 @@ function AiInspectionPage() {
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [savedInspection, setSavedInspection] = useState<OrgInspection | null>(null);
+  const [signatures, setSignatures] = useState<InspectionSignatures>(emptySignatures);
   const { data: org } = useQuery(orgDataQuery);
   const { data: me } = useQuery(meQuery);
   const queryClient = useQueryClient();
@@ -98,6 +101,7 @@ function AiInspectionPage() {
         setDriver(draft.driver ?? "");
         setFuel(draft.fuel ?? null);
         setReport((draft.report as AiInspectionReport | null) ?? null);
+        setSignatures(draft.signatures ?? emptySignatures());
         if (draft.photos.length) toast.success(`تم استرجاع ${draft.photos.length} صورة من الفحص الجاري`);
       }
       setDraftReady(true);
@@ -115,8 +119,8 @@ function AiInspectionPage() {
   // Save every change on the device right away.
   useEffect(() => {
     if (!userId || !draftReady || saved) return;
-    void saveDraft(userId, { photos, assetName, notes, odometer, report, kind, driver, fuel });
-  }, [userId, draftReady, saved, photos, assetName, notes, odometer, report, kind, driver, fuel]);
+    void saveDraft(userId, { photos, assetName, notes, odometer, report, kind, driver, fuel, signatures });
+  }, [userId, draftReady, saved, photos, assetName, notes, odometer, report, kind, driver, fuel, signatures]);
 
   async function startNew() {
     if (photos.length && !saved && !window.confirm("سيتم حذف الصور والبيانات الحالية. متابعة؟")) return;
@@ -130,6 +134,7 @@ function AiInspectionPage() {
     setReport(null);
     setSaved(false);
     setSavedInspection(null);
+    setSignatures(emptySignatures());
     if (userId) await clearDraft(userId);
   }
 
@@ -138,7 +143,7 @@ function AiInspectionPage() {
     try {
       const { downloadInspectionPdf } = await import("@/lib/inspection-pdf");
       await downloadInspectionPdf(inspection, assets.find((a) => a.id === inspection.assetId), me?.orgName ?? "");
-      toast.success("تم تنزيل التقرير للتوقيع");
+      toast.success("تم تنزيل التقرير مع التوقيعات المدخلة");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "تم حفظ الفحص، لكن تعذّر تنزيل PDF. أعد المحاولة من هنا.");
     } finally {
@@ -161,6 +166,7 @@ function AiInspectionPage() {
       const match = matched;
       const today = new Date().toISOString().slice(0, 10);
       const findingsText = inspectionFindings(report, notes);
+      const signedReport = { ...report, signatures };
       const inspectionId = crypto.randomUUID();
       const paths: string[] = [];
       for (let i = 0; i < photos.length; i++) {
@@ -182,7 +188,7 @@ function AiInspectionPage() {
         findings_count: report.findings.length,
         source: "ai",
         health_score: Math.round(report.healthScore),
-        report: report as never,
+        report: signedReport as never,
         checklist: (report.checklist?.length ? report.checklist : null) as never,
         odometer: odo,
         inspection_kind: kind,
@@ -200,7 +206,7 @@ function AiInspectionPage() {
         approvalStatus: inserted.approval_status === "pending" ? "pending" : "approved",
         kind, driver: kind === "periodic" ? "" : driver.trim(),
         fuel: kind === "periodic" ? null : fuel, odometer: odo,
-        createdAt: inserted.created_at, healthScore: Math.round(report.healthScore), report,
+        createdAt: inserted.created_at, healthScore: Math.round(report.healthScore), report: signedReport,
       };
       setSavedInspection(completed);
       setSaved(true);
@@ -252,6 +258,8 @@ function AiInspectionPage() {
     setProcessing(true);
     setReport(null);
     setSaved(false);
+    setSavedInspection(null);
+    setSignatures(emptySignatures());
     try {
       // One photo at a time keeps memory low on phones.
       for (const f of batch) {
@@ -270,6 +278,8 @@ function AiInspectionPage() {
     setPhotos((prev) => prev.filter((_, i) => i !== index));
     setReport(null);
     setSaved(false);
+    setSavedInspection(null);
+    setSignatures(emptySignatures());
   }
 
   async function runAnalysis() {
@@ -283,6 +293,8 @@ function AiInspectionPage() {
     }
     setLoading(true);
     setSaved(false);
+    setSavedInspection(null);
+    setSignatures(emptySignatures());
     try {
       const result = await analyze({
         data: {
@@ -410,7 +422,8 @@ function AiInspectionPage() {
               المركبة أو المعدة (اختر من السجل لربط التقرير بها)
               <select
                 value={selectableAssets.some((a) => a.name === assetName) ? assetName : ""}
-                onChange={(e) => setAssetName(e.target.value)}
+                disabled={saved || saving || exporting}
+                onChange={(e) => { setAssetName(e.target.value); setSignatures(emptySignatures()); }}
                 className="mt-1.5 h-10 w-full rounded-lg border border-input bg-secondary/40 px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
               >
                 <option value="">{selectableAssets.length ? "اختر من السجل" : kind === "checkin" ? "لا توجد أصول مسلّمة حاليًا" : "لا توجد أصول متاحة"}</option>
@@ -423,8 +436,8 @@ function AiInspectionPage() {
               نوع الفحص
               <div className="mt-1.5 grid grid-cols-3 gap-2">
                 {INSPECTION_KINDS.map((k) => (
-                  <button key={k} type="button" onClick={() => setKind(k)}
-                    disabled={k === "checkin" && !!matched && !checkinAllowed}
+                  <button key={k} type="button" onClick={() => { setKind(k); setSignatures(emptySignatures()); }}
+                    disabled={saved || saving || exporting || (k === "checkin" && !!matched && !checkinAllowed)}
                     title={k === "checkin" ? "للأصول المسلّمة التي لم تُستلم بعد" : undefined}
                     className={`h-10 rounded-lg border text-sm disabled:cursor-not-allowed disabled:opacity-40 ${kind === k ? "border-primary bg-primary/15 text-foreground" : "border-input bg-secondary/40"}`}>
                     {KIND_LABELS[k]}
@@ -443,14 +456,14 @@ function AiInspectionPage() {
               <>
                 <label className="block text-xs text-muted-foreground">
                   {kind === "checkout" ? "اسم السائق المستلم" : "اسم السائق المُعيد"}
-                  <input value={kind === "checkin" && activeCheckout?.driver ? activeCheckout.driver : driver} readOnly={kind === "checkin" && !!activeCheckout?.driver} onChange={(e) => setDriver(e.target.value)} placeholder="مثال: أحمد علي"
+                  <input value={kind === "checkin" && activeCheckout?.driver ? activeCheckout.driver : driver} readOnly={saved || saving || exporting || (kind === "checkin" && !!activeCheckout?.driver)} onChange={(e) => { setDriver(e.target.value); setSignatures(emptySignatures()); }} placeholder="مثال: أحمد علي"
                     className="mt-1.5 h-10 w-full rounded-lg border border-input bg-secondary/40 px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring" />
                 </label>
                 <div className="text-xs text-muted-foreground">
                   مستوى الوقود
                   <div className="mt-1.5 grid grid-cols-5 gap-1.5">
                     {FUEL_LEVELS.map((f) => (
-                      <button key={f} type="button" onClick={() => setFuel(f)}
+                      <button key={f} type="button" disabled={saved || saving || exporting} onClick={() => { setFuel(f); setSignatures(emptySignatures()); }}
                         className={`h-9 rounded-lg border text-xs ${fuel === f ? "border-primary bg-primary/15 text-foreground" : "border-input bg-secondary/40"}`}>
                         {FUEL_LABELS[f]}
                       </button>
@@ -466,7 +479,8 @@ function AiInspectionPage() {
                   type="number"
                   min={0}
                   value={odometer}
-                  onChange={(e) => setOdometer(e.target.value)}
+                  readOnly={saved || saving || exporting}
+                  onChange={(e) => { setOdometer(e.target.value); setSignatures(emptySignatures()); }}
                   placeholder={matched?.odometer != null ? `آخر قراءة ${matched.odometer}` : "مثال: 84500"}
                   className="mt-1.5 h-10 w-full rounded-lg border border-input bg-secondary/40 px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
                 />
@@ -476,8 +490,8 @@ function AiInspectionPage() {
               ملاحظات المفتش (اختياري)
               <textarea
                 value={notes}
-                readOnly={saved}
-                onChange={(e) => setNotes(e.target.value)}
+                readOnly={saved || saving || exporting}
+                onChange={(e) => { setNotes(e.target.value); setSignatures(emptySignatures()); }}
                 rows={3}
                 placeholder="مثال: صوت غير طبيعي عند التشغيل"
                 className="mt-1.5 w-full resize-none rounded-lg border border-input bg-secondary/40 px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
@@ -616,13 +630,23 @@ function AiInspectionPage() {
                 ملاحظات المفتش النهائية للتقرير (اختياري)
                 <textarea
                   value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
+                  onChange={(e) => { setNotes(e.target.value); setSignatures(emptySignatures()); }}
                   readOnly={saved || saving || exporting}
                   rows={3}
                   placeholder="أضف ملاحظاتك قبل حفظ وتنزيل التقرير"
                   className="mt-1.5 w-full rounded-lg border border-input bg-secondary/40 px-3 py-2 text-sm text-foreground"
                 />
               </label>
+              <div className="space-y-3 border-t border-border pt-4">
+                <h3 className="text-sm font-bold">التوقيع الإلكتروني</h3>
+                <p className="text-xs text-muted-foreground">راجع التقرير والملاحظات أولًا، ثم أدخل التوقيعين قبل الحفظ والتنزيل. تعديل بيانات الفحص أو إعادة التحليل يمسح التوقيعات.</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <SignaturePad label="توقيع العميل" value={signatures.client} disabled={saved || saving || exporting || loading}
+                    onChange={(client) => setSignatures((previous) => ({ ...previous, client }))} />
+                  <SignaturePad label="توقيع موظف التسليم" value={signatures.employee} disabled={saved || saving || exporting || loading}
+                    onChange={(employee) => setSignatures((previous) => ({ ...previous, employee }))} />
+                </div>
+              </div>
               <div className="flex flex-wrap gap-2 border-t border-border pt-4">
                 <button
                   onClick={() => savedInspection ? exportPdf(savedInspection) : approve(true)}
@@ -654,7 +678,7 @@ function AiInspectionPage() {
                 ) : null}
               </div>
               <p className="text-xs text-muted-foreground">
-                يُحفظ الفحص ثم يُنزّل التقرير بالصور وملاحظات المفتش وخانتي التوقيع، دون مغادرة هذه الصفحة. التوقيع بعد الطباعة أو عبر تطبيق توقيع PDF؛ ليس داخل الموقع.
+                يُحفظ الفحص مع التوقيعات المدخلة، ثم يُنزّل التقرير بالصور والملاحظات والتوقيعات. تظهر التوقيعات نفسها عند التنزيل من سجل الفحوصات. التوقيع هنا رسم يدوي وليس تحققًا من هوية الموقّع.
               </p>
             </div>
           )}
